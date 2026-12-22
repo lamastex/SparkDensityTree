@@ -566,7 +566,7 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
 
     assert(crpMaxDepth == 4)
 
-    var scheffeIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](k,k,k)
+    var yatracosIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](k,k,k)
     for (l <- 0 until crpLeaves.length) {
       val leaf = crpLeaves(l)
       val volume = crp.tree.volumeAt(leaf._1)
@@ -574,39 +574,39 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
         for (j <- (i+1) until k) {
           if (leaf._2(i) > leaf._2(j))  {
             for (t <- 0 until k) {
-              scheffeIntegrals(i)(j)(t) += volume * leaf._2(t)
+              yatracosIntegrals(i)(j)(t) += volume * leaf._2(t)
             }
           } else if (leaf._2(i) < leaf._2(j)) {
             for (t <- 0 until k) {
-              scheffeIntegrals(j)(i)(t) += volume * leaf._2(t)
+              yatracosIntegrals(j)(i)(t) += volume * leaf._2(t)
             }
           }
         }
       }
     }
 
-    var scheffeCountAccumulators : Array[Array[LongAccumulator]] = Array.ofDim[LongAccumulator](k,k)
+    var yatracosCountAccumulators : Array[Array[LongAccumulator]] = Array.ofDim[LongAccumulator](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
-        scheffeCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
+        yatracosCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
+        yatracosCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
       }
     }
     
-    val mergedValidationData1 = validationData.mapPartitions(iter => scheffeSetsValidationCount(crpLeaves, iter, crpMaxDepth, scheffeCountAccumulators)).cache
+    val mergedValidationData1 = validationData.mapPartitions(iter => yatracosSetsValidationCount(crpLeaves, iter, crpMaxDepth, yatracosCountAccumulators)).cache
 
     mergedValidationData1.count
     validationData.unpersist()
 
-    var scheffeEmpiricals : Array[Array[Double]] = Array.ofDim[Double](k,k)
+    var yatracosEmpiricals : Array[Array[Double]] = Array.ofDim[Double](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeEmpiricals(i)(j) = scheffeCountAccumulators(i)(j).value.toDouble / validationCount
-        scheffeEmpiricals(j)(i) = scheffeCountAccumulators(j)(i).value.toDouble / validationCount
+        yatracosEmpiricals(i)(j) = yatracosCountAccumulators(i)(j).value.toDouble / validationCount
+        yatracosEmpiricals(j)(i) = yatracosCountAccumulators(j)(i).value.toDouble / validationCount
       }
     }
 
-    scheffeEmpiricals.foreach(line => {
+    yatracosEmpiricals.foreach(line => {
       for (i <- 0 until k) {
         print(line(i) + " ")
       }
@@ -628,21 +628,21 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
     assert(arr1(11)._1 == NodeLabel(30) && arr1(11)._2 == 2)
     assert(arr1(12)._1 == NodeLabel(31) && arr1(12)._2 == 2)
 
-    assert(abs(scheffeEmpiricals(0)(1) - 6.0/32.0) < 0.000000001)
-    assert(abs(scheffeEmpiricals(1)(0) - 6.0/32.0) < 0.000000001)
+    assert(abs(yatracosEmpiricals(0)(1) - 6.0/32.0) < 0.000000001)
+    assert(abs(yatracosEmpiricals(1)(0) - 6.0/32.0) < 0.000000001)
 
-    assert(abs(scheffeIntegrals(0)(1)(0) - 0.395) < 0.000000001)
-    assert(abs(scheffeIntegrals(0)(1)(1) - 0.23) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(0) - 0.395) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(1) - 0.56) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(0) - 0.395) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(1) - 0.23) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(0) - 0.395) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(1) - 0.56) < 0.000000001)
 
     var deltas : Array[Double] = new Array(k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
         for (t <- 0 until k) {
-          var distance = abs(scheffeIntegrals(i)(j)(t) - scheffeEmpiricals(i)(j))
+          var distance = abs(yatracosIntegrals(i)(j)(t) - yatracosEmpiricals(i)(j))
           deltas(t) = max(distance, deltas(t))
-          distance = abs(scheffeIntegrals(j)(i)(t) - scheffeEmpiricals(j)(i))
+          distance = abs(yatracosIntegrals(j)(i)(t) - yatracosEmpiricals(j)(i))
           deltas(t) = max(distance, deltas(t))
         }
       }
@@ -673,7 +673,7 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
       crpMaxDepth = max(crpMaxDepth, crp.densities.truncation.leaves(i).depth)
     }
 
-    scheffeIntegrals = Array.ofDim[Double](k,k,k)
+    yatracosIntegrals = Array.ofDim[Double](k,k,k)
     for (l <- 0 until crpLeaves.length) {
       val leaf = crpLeaves(l)
       val volume = crp.tree.volumeAt(leaf._1)
@@ -681,26 +681,26 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
         for (j <- (i+1) until k) {
           if (leaf._2(i) > leaf._2(j))  {
             for (t <- 0 until k) {
-              scheffeIntegrals(i)(j)(t) += volume * leaf._2(t)
+              yatracosIntegrals(i)(j)(t) += volume * leaf._2(t)
             }
           } else if (leaf._2(i) < leaf._2(j)) {
             for (t <- 0 until k) {
-              scheffeIntegrals(j)(i)(t) += volume * leaf._2(t)
+              yatracosIntegrals(j)(i)(t) += volume * leaf._2(t)
             }
           }
         }
       }
     }
 
-    scheffeCountAccumulators = Array.ofDim[LongAccumulator](k,k)
+    yatracosCountAccumulators = Array.ofDim[LongAccumulator](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
-        scheffeCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
+        yatracosCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
+        yatracosCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
       }
     }
     
-    val mergedValidationData2 = mergedValidationData1.mapPartitions(iter => scheffeSetsValidationCount(crpLeaves, iter, crpMaxDepth, scheffeCountAccumulators)).cache
+    val mergedValidationData2 = mergedValidationData1.mapPartitions(iter => yatracosSetsValidationCount(crpLeaves, iter, crpMaxDepth, yatracosCountAccumulators)).cache
 
     mergedValidationData2.count
     mergedValidationData1.unpersist()
@@ -712,36 +712,36 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
     assert(arr2(3)._1 == NodeLabel(14) && arr2(3)._2 == 4)
     assert(arr2(4)._1 == NodeLabel(15) && arr2(4)._2 == 4)
 
-    scheffeEmpiricals = Array.ofDim[Double](k,k)
+    yatracosEmpiricals = Array.ofDim[Double](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeEmpiricals(i)(j) = scheffeCountAccumulators(i)(j).value.toDouble / validationCount
-        scheffeEmpiricals(j)(i) = scheffeCountAccumulators(j)(i).value.toDouble / validationCount
+        yatracosEmpiricals(i)(j) = yatracosCountAccumulators(i)(j).value.toDouble / validationCount
+        yatracosEmpiricals(j)(i) = yatracosCountAccumulators(j)(i).value.toDouble / validationCount
       }
     }
 
-    scheffeEmpiricals.foreach(line => {
+    yatracosEmpiricals.foreach(line => {
       for (i <- 0 until k) {
         print(line(i) + " ")
       }
       println("")
     })
 
-    assert(abs(scheffeEmpiricals(0)(1) - 0.5) < 0.000000001)
-    assert(abs(scheffeEmpiricals(1)(0) - 0.5) < 0.000000001)
+    assert(abs(yatracosEmpiricals(0)(1) - 0.5) < 0.000000001)
+    assert(abs(yatracosEmpiricals(1)(0) - 0.5) < 0.000000001)
 
-    assert(abs(scheffeIntegrals(0)(1)(0) - 0.5) < 0.000000001)
-    assert(abs(scheffeIntegrals(0)(1)(1) - 0.0) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(0) - 0.5) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(1) - 1.0) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(0) - 0.5) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(1) - 0.0) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(0) - 0.5) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(1) - 1.0) < 0.000000001)
 
     deltas = new Array(k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
         for (t <- 0 until k) {
-          var distance = abs(scheffeIntegrals(i)(j)(t) - scheffeEmpiricals(i)(j))
+          var distance = abs(yatracosIntegrals(i)(j)(t) - yatracosEmpiricals(i)(j))
           deltas(t) = max(distance, deltas(t))
-          distance = abs(scheffeIntegrals(j)(i)(t) - scheffeEmpiricals(j)(i))
+          distance = abs(yatracosIntegrals(j)(i)(t) - yatracosEmpiricals(j)(i))
           deltas(t) = max(distance, deltas(t))
         }
       }
@@ -794,7 +794,7 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
     )
 
     var validationData = spark.sparkContext.parallelize(validationDataArray, 4)
-    var scheffeIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](k,k,k)
+    var yatracosIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](k,k,k)
     for (l <- 0 until crpLeaves.length) {
       val leaf = crpLeaves(l)
       val volume = crp.tree.volumeAt(leaf._1)
@@ -802,60 +802,60 @@ class MDETests extends FlatSpec with Matchers with BeforeAndAfterAll {
         for (j <- (i+1) until k) {
           if (leaf._2(i) > leaf._2(j))  {
             for (t <- 0 until k) {
-              scheffeIntegrals(i)(j)(t) += volume * leaf._2(t)
+              yatracosIntegrals(i)(j)(t) += volume * leaf._2(t)
             }
           } else if (leaf._2(i) < leaf._2(j)) {
             for (t <- 0 until k) {
-              scheffeIntegrals(j)(i)(t) += volume * leaf._2(t)
+              yatracosIntegrals(j)(i)(t) += volume * leaf._2(t)
             }
           }
         }
       }
     }
 
-    var scheffeCountAccumulators : Array[Array[LongAccumulator]] = Array.ofDim[LongAccumulator](k,k)
+    var yatracosCountAccumulators : Array[Array[LongAccumulator]] = Array.ofDim[LongAccumulator](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
-        scheffeCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
+        yatracosCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
+        yatracosCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
       }
     }
     
-    val mergedValidationData = validationData.mapPartitions(iter => scheffeSetsValidationCount(crpLeaves, iter, crpMaxDepth, scheffeCountAccumulators)).cache
+    val mergedValidationData = validationData.mapPartitions(iter => yatracosSetsValidationCount(crpLeaves, iter, crpMaxDepth, yatracosCountAccumulators)).cache
 
     mergedValidationData.count
     validationData.unpersist()
 
-    var scheffeEmpiricals : Array[Array[Double]] = Array.ofDim[Double](k,k)
+    var yatracosEmpiricals : Array[Array[Double]] = Array.ofDim[Double](k,k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
-        scheffeEmpiricals(i)(j) = scheffeCountAccumulators(i)(j).value.toDouble / validationCount
-        scheffeEmpiricals(j)(i) = scheffeCountAccumulators(j)(i).value.toDouble / validationCount
+        yatracosEmpiricals(i)(j) = yatracosCountAccumulators(i)(j).value.toDouble / validationCount
+        yatracosEmpiricals(j)(i) = yatracosCountAccumulators(j)(i).value.toDouble / validationCount
       }
     }
 
-    scheffeEmpiricals.foreach(line => {
+    yatracosEmpiricals.foreach(line => {
       for (i <- 0 until k) {
         print(line(i) + " ")
       }
       println("")
     })
 
-    assert(abs(scheffeEmpiricals(0)(1) - 0.75) < 0.000000001)
-    assert(abs(scheffeEmpiricals(1)(0) - 0.19) < 0.000000001)
+    assert(abs(yatracosEmpiricals(0)(1) - 0.75) < 0.000000001)
+    assert(abs(yatracosEmpiricals(1)(0) - 0.19) < 0.000000001)
 
-    assert(abs(scheffeIntegrals(0)(1)(0) - 0.8) < 0.000000001)
-    assert(abs(scheffeIntegrals(0)(1)(1) - 0.5) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(0) - 0.2) < 0.000000001)
-    assert(abs(scheffeIntegrals(1)(0)(1) - 0.5) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(0) - 0.8) < 0.000000001)
+    assert(abs(yatracosIntegrals(0)(1)(1) - 0.5) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(0) - 0.2) < 0.000000001)
+    assert(abs(yatracosIntegrals(1)(0)(1) - 0.5) < 0.000000001)
 
     var deltas : Array[Double] = new Array(k)
     for (i <- 0 until k) {
       for (j <- (i+1) until k) {
         for (t <- 0 until k) {
-          var distance = abs(scheffeIntegrals(i)(j)(t) - scheffeEmpiricals(i)(j))
+          var distance = abs(yatracosIntegrals(i)(j)(t) - yatracosEmpiricals(i)(j))
           deltas(t) = max(distance, deltas(t))
-          distance = abs(scheffeIntegrals(j)(i)(t) - scheffeEmpiricals(j)(i))
+          distance = abs(yatracosIntegrals(j)(i)(t) - yatracosEmpiricals(j)(i))
           deltas(t) = max(distance, deltas(t))
         }
       }

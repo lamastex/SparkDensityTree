@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2017 Tilo Wiklund, 2023 Axel Sandstedt
+ * Copyright 2017 Tilo Wiklund, 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -45,6 +45,28 @@ object HistogramUtilityFunctions {
   // TODO: There must be a build-in version of this!
   def priorityQueueFrom[A](start : Seq[A])(implicit ord : Ordering[A]) : PriorityQueue[A] =
     PriorityQueue(start: _*)(ord)
+
+  /**
+   * cherryMergeOrder - The order in which a backtrack merges cherries: by priority, and among cherries of equal
+   *                    priority by label in leftRightOrd (cherries are disjoint, so this is their left-to-right order).
+   *                    The merge queues dequeue their largest element, so they use the reverse of this order: the
+   *                    cherry of smallest priority, and among equals the leftmost one, is merged first.
+   *
+   *                    Ordering by priority alone left ties to the layout of the heap, so a queue built afresh from a
+   *                    later state could merge a different cherry than a queue carried on from an earlier state. With
+   *                    the label as tie-break each merge is a function of the current histogram only, and k steps at
+   *                    once give the same histogram as k single steps.
+   *
+   * @param prio - The priority of a queue element
+   * @param lab - The cherry's label of a queue element
+   */
+  def cherryMergeOrder[H, A](prio : A => H, lab : A => NodeLabel)(implicit ord : Ordering[H]) : Ordering[A] =
+    new Ordering[A] {
+      def compare(x : A, y : A) : Int = {
+        val c = ord.compare(prio(x), prio(y))
+        if (c != 0) c else leftRightOrd.compare(lab(x), lab(y))
+      }
+    }
 }
 
 import HistogramUtilityFunctions._
@@ -187,7 +209,7 @@ case class Histogram(tree : SpatialTree, totalCount : Count, counts : LeafMap[Co
       .map {
         case (lab, c) => (prio(lab, c, tree.volumeAt(lab)), (lab, c))
       }.toSeq
-    val cherryQueue = priorityQueueFrom(start)(ord.reverse.on(_._1)) // PriorityQueue(start: _*)(ord.reverse.on(_._1))
+    val cherryQueue = priorityQueueFrom(start)(cherryMergeOrder[H, (H, (NodeLabel, Count))](_._1, _._2._1).reverse)
     val cherryLeaves = cherryLeavesTMP.flatten.map(x => (counts.truncation.leaves(x), counts.vals(x))).filter(t => t._2 != 0).map(_._1).sorted(leftRightOrd)
   
     /* Create map to leaves without cherry parent */
@@ -292,7 +314,7 @@ case class Histogram(tree : SpatialTree, totalCount : Count, counts : LeafMap[Co
         .map {
           case (lab, c) => (prio(lab, c, tree.volumeAt(lab)), (lab, c))
         }.toSeq
-      val cherryQueue = priorityQueueFrom(start)(ord.reverse.on(_._1)) // PriorityQueue(start: _*)(ord.reverse.on(_._1))
+      val cherryQueue = priorityQueueFrom(start)(cherryMergeOrder[H, (H, (NodeLabel, Count))](_._1, _._2._1).reverse)
       val cherryLeaves = cherryLeavesTMP.flatten.map(x => (counts.truncation.leaves(x), counts.vals(x))).filter(t => t._2 != 0).map(_._1).sorted(leftRightOrd)
     
       /* Create map to leaves without cherry parent */
@@ -390,7 +412,7 @@ case class Histogram(tree : SpatialTree, totalCount : Count, counts : LeafMap[Co
     val thisOuter : Histogram = this
 
     class HistogramBacktrackIterator extends Iterator[(H, NodeLabel, Histogram)] {
-      val q = priorityQueueFrom(start)(ord.reverse.on(_._1)) // PriorityQueue(start: _*)(ord.reverse.on(_._1))
+      val q = priorityQueueFrom(start)(cherryMergeOrder[H, (H, NodeLabel)](_._1, _._2).reverse)
       var h = thisOuter
       override def hasNext : Boolean = !q.isEmpty
       override def next() : (H, NodeLabel, Histogram) = {

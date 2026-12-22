@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2023 Axel Sandstedt
+ * Copyright 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -229,6 +229,8 @@ object SubtreePartitionerFunctions {
    * maximalSubtreesDecreaseDepth - Decreases the subtrees' depths' as much as possible without having them
    *                                intersect each other.
    * @param subtrees - The vector of maximal non-intersecting subtrees
+   * @param depthLimit - No subtree is raised above this depth. A walk that sees only part of the data (one partition)
+   *                     must pass its depth limit; only a walk over all the data may use 0 and so reach the root.
    * @return Array filled with subtrees of minimzed depth without having any intersections.
    *
    * @assumptions: Assumes the input array of maximal subtrees to be ordered from left to right.
@@ -238,7 +240,8 @@ object SubtreePartitionerFunctions {
     require(maxLen > 0)
 
     if (maxLen == 1) {
-      Array((rootLabel, maxSubtrees(0)._2))
+      /* A lone subtree may grow up to the depth limit; it is the root only when depthLimit = 0 */
+      Array((maxSubtrees(0)._1.truncate(depthLimit), maxSubtrees(0)._2))
     } else {
 
       val subtreeFirst = {

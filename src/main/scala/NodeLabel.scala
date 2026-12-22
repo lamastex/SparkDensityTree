@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2017 Tilo Wiklund, 2022 Johannes Graner, 2023 Axel Sandstedt 
+ * Copyright 2017 Tilo Wiklund, 2022 Johannes Graner, 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -204,9 +204,28 @@ object NodeLabelFunctions {
 
 import NodeLabelFunctions._
 
+/**
+ * leftRightOrd - Total order on node labels: the pre-order of the binary tree.
+ *
+ *   An ancestor comes before all of its descendants. For two labels where neither is an ancestor of the other, the
+ *   one in the left subtree of their closest common ancestor comes first, i.e. the left-to-right order of disjoint
+ *   cells. On a set of labels with no ancestor-descendant pairs (the leaves of a truncation, the cells of a
+ *   histogram, labels at one depth) this is the left-to-right order of the leaves, the same as before.
+ *
+ *   Previously compare returned +1 in both directions on an ancestor-descendant pair, so it was not a lawful
+ *   Ordering: sorting or searching a collection with such a pair could give an arbitrary result or fail.
+ */
 object leftRightOrd extends Ordering[NodeLabel] {
-  def compare(a : NodeLabel, b : NodeLabel) =
-    if(a == b) 0 else if(isLeftOf(a, b)) -1 else +1
+  def compare(a : NodeLabel, b : NodeLabel) : Int = {
+    /* Compare at the depth of the shallower label. Equal truncations mean that one label is an ancestor of, or equal to, the other. */
+    val at = a.truncate(b.depth).lab
+    val bt = b.truncate(a.depth).lab
+    if (at < bt) -1
+    else if (at > bt) +1
+    else if (a.depth < b.depth) -1
+    else if (a.depth > b.depth) +1
+    else 0
+  }
 }
 
 object ancestralOrder extends PartialOrdering[NodeLabel] {

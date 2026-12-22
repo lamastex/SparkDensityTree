@@ -1,0 +1,2 @@
+-- cabal project file for the Haskell reference: library in src/main/haskell, test suite in src/test/haskell.
+packages: .

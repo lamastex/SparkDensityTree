@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2022 Johannes Graner, 2023 Axel Sandstedt
+ * Copyright 2022 Johannes Graner, 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -239,7 +239,11 @@ object MergeEstimatorFunctions {
 
     var oldMaxIndex : Int = -1 /* last generated subtree's max leaf index */
     var subtree : (NodeLabel, Count) = (leaves(0)._1, leaves(0)._2)
-    var subtreeCount : Count = leaves(0)._2 
+    /* The first leaf must be checked here too: the checks in the loop see only later leaves (and none for a single leaf) */
+    if (subtree._2 > countLimit) {
+      throw new IllegalArgumentException("A leaf had exceeded the countLimit from the start, consider splitting more")
+    }
+    var subtreeCount : Count = leaves(0)._2
     var beginNewSubtree : Boolean = false 
     var i : Int = 1
 
@@ -294,7 +298,7 @@ object MergeEstimatorFunctions {
    * @param countedRDD - The set of cells with Labels and non-zero counts
    * @param countLimit - The maximum count for any cell to have
    * @param depthLimit - The depth limit is the depth for which it is safe for every worker to locally merge leaves up to.
-   *                     If further merging has to be done, the results are sent to the driver and finished locally.
+   *                     The local results are then collected and the merging is finished on the driver.
    * @param verbose - Verbose printing of how the operation is going
    *
    * @return The RDD in which every leaf contain a count not exceeding the given count limit but any more merging of leaves
@@ -317,8 +321,15 @@ object MergeEstimatorFunctions {
       println("--- RDD COLLECTED AFTER MERGE  ---") 
     }
 
-    if (!mergeShouldContinue.isZero) {
-      /* Ignore Accumulator this time, depthLimit is 0 */
+    /**
+     * Always finish on the driver, which sees all the data, with depthLimit 0. A local walk raises its subtrees only up
+     * to the depth limit, even when it ends with a single subtree, so merging across partitions and raising cells above
+     * the depth limit (up to the root) can only happen here. The accumulator only reports whether a local walk reached
+     * the depth limit; it is ignored by this walk.
+     */
+    if (verbose && !mergeShouldContinue.isZero) { println("--- DEPTH LIMIT REACHED IN A PARTITION ---") }
+    /* An input without partitions has nothing to merge (and the walk needs at least one cell) */
+    if (subtreesMerged.nonEmpty) {
       subtreesMerged = maximalCountSubtreeGeneration(subtreesMerged.toIterator, mergeShouldContinue, countLimit, 0).toArray
     }
 

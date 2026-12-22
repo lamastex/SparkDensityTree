@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2022 Johannes Graner, 2023 Axel Sandstedt
+ * Copyright 2022 Johannes Graner, 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,16 +15,16 @@
  **************************************************************************/
 
 /**
- * ---------------------- Distributed Scheffe Set Calculations ---------------------
+ * ---------------------- Distributed Yatracos Set Calculations ---------------------
  *
  * We start by noting that calculating the following part in Delta_theta is not hard!
  * 
- * 	INTEGRAL[A_(phi,eta)] f_theta dx,   A_(phi,eta) := Sheffe set {f_phi > f_eta}.
+ * 	INTEGRAL[A_(phi,eta)] f_theta dx,   A_(phi,eta) := Yatracos set {f_phi > f_eta}.
  * 
  * For any chosen k histograms, this requires O(k^3 * n) computations, n = |CRP.size|
  * since any such A is the union of a set of leaves L_i. Thus, whenever we pass over
  * a leaf L_i in our linear traversal of all leaves in the CRP, we simply note which
- * Scheffe sets the leaf belongs to, and calculate
+ * Yatracos sets the leaf belongs to, and calculate
  * 
  * 	INTEGRAL[L_i] f_theta dx
  * 
@@ -64,7 +64,7 @@
  * since we could apply the splits and hold the partitions in memory at the start of
  * the estimation procedure.
  * 
- * In the algorithm scheffeSetsValidationCount each worker will pass through, from left
+ * In the algorithm yatracosSetsValidationCount each worker will pass through, from left
  * to right, both the validation leaves (which it owns) and the whole finest histogram.
  * The empirical measure's value is simply
  * 
@@ -107,7 +107,7 @@ object MDEFunctions {
    * @param hist - The finest histogram under consideration
    * @param startIndex - The new finest histogram's index relative to hist
    * @param stopIndex - The most coarsest histogram's index relative to hist under consideration
-   * @param stepSize - The number of splits between the generated histograms
+   * @param stepSize - The number of splits between the generated histograms (at least 1)
    * @param verbose - Verbose printing of the process
    * @param prio - The priority function used in backtracking the histogram
    *
@@ -121,6 +121,8 @@ object MDEFunctions {
     verbose: Boolean = false, 
     prio: PriorityFunction[Count] = {case (_, c, _) => c }
   ): Vector[Histogram] = {
+    /* With stepSize = 0 the loop counting the backtracks below never ends */
+    require(stepSize >= 1, s"spacedBacktrack needs stepSize >= 1, but stepSize = $stepSize.")
     //val backtrackedSpaced = hist.backtrack(prio).zipWithIndex.drop(startIndex).filter{ case (_, i) => (i - startIndex) % stepSize == 0}.takeWhile(_._2 <= stopIndex).map(_._1)
 
     var startHist = startIndex match {
@@ -175,10 +177,10 @@ object MDEFunctions {
     // keys are indices of histograms
     val crpKeys = crp.keySet.toVector.sortBy(_.toInt)
     
-    if (verbose) println("Finding Scheffe Sets")
+    if (verbose) println("Finding Yatracos Sets")
     
-    // Find the Scheffe sets corresponding to all pairs of histograms
-    val scheffeSets = {
+    // Find the Yatracos sets corresponding to all pairs of histograms
+    val yatracosSets = {
       val crpDensVector = crp.densities.toIterable.toVector
       //val tmp = crp.keySet.toVector.flatMap(i => crpKeys.drop(i.toInt + 1).map((i,_)))
       //val upper =  tmp.map{ case (theta1, theta2) =>
@@ -195,8 +197,8 @@ object MDEFunctions {
         (theta1, theta2) -> crpDensVector.filter{ case (_, densMap) => densMap(theta1)._1 > densMap(theta2)._1 }.map{case (node, _) => node}
       }
     }
-    val scheffeDS = scheffeSets.map{ case (_, set) => set }.toDS.repartition(numPartitions).cache
-    scheffeDS.count
+    val yatracosDS = yatracosSets.map{ case (_, set) => set }.toDS.repartition(numPartitions).cache
+    yatracosDS.count
     
     if (verbose) println("Broadcasting CRP with validation")
     
@@ -215,7 +217,7 @@ object MDEFunctions {
     // Wrrapped in function due to serialialization issues otherwise...
     /*  Performance Hog! */
     val deviationsFromValidation = { crpWithValMapBC: BCType => 
-      scheffeDS.map{ set => 
+      yatracosDS.map{ set => 
         val crpWithValMapLocal = crpWithValMapBC.value.map{ case (lab, arr) => (NodeLabel(lab), arr.toMap)}.toMap
         val crpAtSet = crpWithValMapLocal.filterKeys(key => set.contains(key))
         val validationMeasure = crpAtSet.values.map(_.apply("val")).sum
@@ -307,21 +309,55 @@ object MDEFunctions {
   }
 
   /**
-   * TODO(Performance): Can we avoid all the small allocations being tone? Should this not be super fast after 1 merge?
-   * scheffeSetsValidationCount - Calculate Local empirical measure scheffe set counts for validation data and sum up counts using
+   * yatracosSetsValidationCount - Calculate Local empirical measure Yatracos set counts for validation data and sum up counts using
    *                           accumulators.
+   *
+   * Kept for existing callers only; mdeStep no longer uses it. Spark applies accumulator updates made inside a
+   * transformation (here mapPartitions) once per task execution, so a re-executed task adds its counts again. Use
+   * yatracosSetsValidationCountMatrix and sumCountMatrices, which give the same counts on a single execution.
+   *
    * @param crpLeaves - sorted leaves of crp
    * @param validationLeaves - sorted leaves of validation data
    * @param crpMaxDepth - The max depth of the CRP
-   * @param sheffeCountAccumulators - Accumulators of validation data count for each Scheffe set
+   * @param yatracosCountAccumulators - Accumulators of validation data count for each Yatracos set
    * @return The new mergedValidationLeaves, the validation leaves merged up to the crp's level, or depth.
    */
-  def scheffeSetsValidationCount(crpLeaves : Array[(NodeLabel, Array[Double])], validationLeaves : Iterator[(NodeLabel, Count)], crpMaxDepth : Depth, sheffeCountAccumulators : Array[Array[LongAccumulator]]) : Iterator[(NodeLabel, Count)] = {
+  @deprecated("Accumulator updates inside a transformation can be counted twice; use yatracosSetsValidationCountMatrix and sumCountMatrices")
+  def yatracosSetsValidationCount(crpLeaves : Array[(NodeLabel, Array[Double])], validationLeaves : Iterator[(NodeLabel, Count)], crpMaxDepth : Depth, yatracosCountAccumulators : Array[Array[LongAccumulator]]) : Iterator[(NodeLabel, Count)] = {
+    val k = yatracosCountAccumulators.length
+    val (mergedLeaves, countMatrix) = yatracosSetsValidationCountMatrix(crpLeaves, validationLeaves, crpMaxDepth, k)
+    for (i <- 0 until k) {
+      for (j <- (i+1) until k) {
+        yatracosCountAccumulators(i)(j).add(countMatrix(i)(j))
+        yatracosCountAccumulators(j)(i).add(countMatrix(j)(i))
+      }
+    }
+    mergedLeaves.toIterator
+  }
+
+  /**
+   * Deprecated alias kept for callers compiled against the pre-rename name (section 9 of CHANGES-2026.md).
+   * Forwards to yatracosSetsValidationCount with the same parameter list and behaviour.
+   */
+  @deprecated("renamed yatracosSetsValidationCount", "0.2.0")
+  def scheffeSetsValidationCount(crpLeaves : Array[(NodeLabel, Array[Double])], validationLeaves : Iterator[(NodeLabel, Count)], crpMaxDepth : Depth, sheffeCountAccumulators : Array[Array[LongAccumulator]]) : Iterator[(NodeLabel, Count)] = yatracosSetsValidationCount(crpLeaves, validationLeaves, crpMaxDepth, sheffeCountAccumulators)
+
+  /**
+   * TODO(Performance): Can we avoid all the small allocations being tone? Should this not be super fast after 1 merge?
+   * yatracosSetsValidationCountMatrix - Calculate one partition's empirical measure Yatracos set counts for validation data,
+   *                                    returned as a value (sum the partitions' matrices with sumCountMatrices).
+   * @param crpLeaves - sorted leaves of crp
+   * @param validationLeaves - sorted leaves of validation data
+   * @param crpMaxDepth - The max depth of the CRP
+   * @param k - The number of histograms in the CRP
+   * @return (the new mergedValidationLeaves, the validation leaves merged up to the crp's level, or depth;
+   *          the k x k count matrix, entry (i)(j) being the validation count in the Yatracos set {f_i > f_j})
+   */
+  def yatracosSetsValidationCountMatrix(crpLeaves : Array[(NodeLabel, Array[Double])], validationLeaves : Iterator[(NodeLabel, Count)], crpMaxDepth : Depth, k : Int) : (Array[(NodeLabel, Count)], Array[Array[Count]]) = {
     var crpIndex = 0
     var mergeIndex = 0
     var mergeValidationLeaves : Array[(NodeLabel, Count)] = new Array(crpLeaves.length)
 
-    val k = sheffeCountAccumulators.length
     var countMatrix : Array[Array[Count]] = Array.ofDim[Count](k,k)
 
     var leaf : (NodeLabel,Count) = null 
@@ -337,7 +373,7 @@ object MDEFunctions {
        * At this point, leaf will be strictly to the right of crpLeaves(crpIndex-1), 
        * and left (not strictly) of crpLeaves(crpIndex) if crpIndex < crpLeaves.length
        *
-       * Check if leaf is in possible scheffe set
+       * Check if leaf is in possible Yatracos set
        */
       if (crpIndex < crpLeaves.length && leaf._1.truncate(crpLeaves(crpIndex)._1.depth) == crpLeaves(crpIndex)._1) {
     
@@ -353,7 +389,7 @@ object MDEFunctions {
           mergeIndex += 1
         }
 
-        /* Find what sheffe sets the leaf belongs to and add counts to Partial Sheffe Count Matrix */ 
+        /* Find what Yatracos sets the leaf belongs to and add counts to Partial Yatracos Count Matrix */ 
         for (i <- 0 until k) {
           for (j <- (i+1) until k) {
             if ((crpLeaves(crpIndex)._2)(i) > (crpLeaves(crpIndex)._2)(j)) {
@@ -380,13 +416,24 @@ object MDEFunctions {
       }
     }
 
-    for (i <- 0 until k) {
-      for (j <- (i+1) until k) {
-        sheffeCountAccumulators(i)(j).add(countMatrix(i)(j))
-        sheffeCountAccumulators(j)(i).add(countMatrix(j)(i))
+    (mergeValidationLeaves.take(mergeIndex), countMatrix)
+  }
+
+  /**
+   * sumCountMatrices - Sum the partitions' Yatracos set count matrices on the driver. treeAggregate is an action, so
+   *                    each partition's matrix is counted once even if its task is executed more than once.
+   * @param localCounts - Per-partition results of yatracosSetsValidationCountMatrix
+   * @param k - The number of histograms in the CRP
+   * @return The k x k matrix of validation counts in the Yatracos sets
+   */
+  def sumCountMatrices(localCounts : RDD[(Array[(NodeLabel, Count)], Array[Array[Count]])], k : Int) : Array[Array[Count]] = {
+    val add = (a : Array[Array[Count]], b : Array[Array[Count]]) => {
+      for (i <- 0 until k; j <- 0 until k) {
+        a(i)(j) += b(i)(j)
       }
+      a
     }
-    mergeValidationLeaves.take(mergeIndex).toIterator
+    localCounts.map(_._2).treeAggregate(Array.ofDim[Count](k, k))(add, add)
   }
 
   /**
@@ -395,10 +442,10 @@ object MDEFunctions {
    * @param hist - The most refined histogram under consideration 
    * @param validationData - The validation data to use for the empirical measure
    * @param validationCount - The total count of the validation data
-   * @param k - The number of histogram estimates to compare
+   * @param k - The number of histogram estimates to compare (at least 2)
    * @param stopSize - Roughly the size of the most coarse histogram to consider
    * @param numCores - Number of cores which reduceByKey will use as number of partitions (data will be super small after call, many partitions create very big overhead)
-   * @param reduce - Should apply reduceByKey after scheffe set calculations (Usually only done in first iteration)
+   * @param reduce - Should apply reduceByKey after Yatracos set calculations (Usually only done in first iteration)
    * @param verbose - Verbose output of process
    * @return The best histogram, the finest histogram in the next iterations search range, and the mergedValidationData RDD
    *         to be used in the next iteration.
@@ -413,10 +460,17 @@ object MDEFunctions {
     reduce : Boolean,
     verbose: Boolean = false
   ): (Histogram, Histogram, RDD[(NodeLabel, Count)]) = {
+    /* Check the inputs first: k = 1 divides by zero below, and a step size of 0 makes spacedBacktrack loop forever */
+    require(k >= 2, s"mdeStep compares k histograms and needs k >= 2, but k = $k.")
+    val stopIndex = hist.counts.leaves.length - stopSize.getOrElse(1)
+    require(stopIndex >= k - 1,
+      s"mdeStep needs k - 1 = ${k - 1} backtracking steps between the finest and the coarsest histogram, " +
+      s"but a histogram with ${hist.counts.leaves.length} leaves and stop size ${stopSize.getOrElse(1)} leaves only $stopIndex. " +
+      "Use a finer histogram or a smaller k.")
+
     val spark = getSpark
     import spark.implicits._
 
-    val stopIndex = hist.counts.leaves.length - stopSize.getOrElse(1)
     val stepSize = stopIndex / (k-1)
     if (verbose) println("--- Backtracking histogram ---")
     val backtrackedHist = spacedBacktrack(hist, 0, stopIndex, stepSize, verbose).reverse
@@ -438,14 +492,14 @@ object MDEFunctions {
       maxDepth = max(maxDepth, crpLeaves(i)._1.depth)
     }
 
-    if (verbose) println("--- Calculating Scheffe Set Integrals for histograms ---")
+    if (verbose) println("--- Calculating Yatracos Set Integrals for histograms ---")
     /**
-     * Calculate the Scheffe set integral for every histogram O(k^3 * n). Simply go over every leaf, and check what Scheffe sets that
-     * leaf belongs to. For any such Sheffe set, add the integral over the leaf for all histograms to the partial sum representing
+     * Calculate the Yatracos set integral for every histogram O(k^3 * n). Simply go over every leaf, and check what Yatracos sets that
+     * leaf belongs to. For any such Yatracos set, add the integral over the leaf for all histograms to the partial sum representing
      * the integral.
      * TODO(Optimisation): Can be made distributed if need be, would give better numerical accuracy as well? 
      */
-    var scheffeIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](h,h,h)
+    var yatracosIntegrals : Array[Array[Array[Double]]] = Array.ofDim[Double](h,h,h)
     for (l <- 0 until crpLeaves.length) {
       val leaf = crpLeaves(l)
       val volume = crp.tree.volumeAt(leaf._1)
@@ -453,51 +507,53 @@ object MDEFunctions {
         for (j <- (i+1) until h) {
           if (leaf._2(i) > leaf._2(j))  {
             for (t <- 0 until h) {
-              scheffeIntegrals(i)(j)(t) += volume * leaf._2(t)
+              yatracosIntegrals(i)(j)(t) += volume * leaf._2(t)
             }
           } else if (leaf._2(i) < leaf._2(j)) {
             for (t <- 0 until h) {
-              scheffeIntegrals(j)(i)(t) += volume * leaf._2(t)
+              yatracosIntegrals(j)(i)(t) += volume * leaf._2(t)
             }
           }
         }
       }
     }
 
-    /* TODO(Possible Bug): Registering new accumulators under same name, do we need to unregister old ones? */ 
-    var scheffeCountAccumulators : Array[Array[LongAccumulator]] = Array.ofDim[LongAccumulator](h,h)
-    for (i <- 0 until h) {
-      for (j <- (i+1) until h) {
-        scheffeCountAccumulators(i)(j) = spark.sparkContext.longAccumulator(s"$i,$j")
-        scheffeCountAccumulators(j)(i) = spark.sparkContext.longAccumulator(s"$j,$i")
-      }
-    }
-
-    if (verbose) println("--- Calculating empirical measure over Scheffe sets ---")
+    if (verbose) println("--- Calculating empirical measure over Yatracos sets ---")
 
     
     val broadcastCrpLeaves = spark.sparkContext.broadcast(crpLeaves)
+
+    /**
+     * One pass over the validation data: each partition returns its merged validation leaves and its Yatracos set count
+     * matrix as values (persisted, so the pass is not repeated). The matrices are summed by an action, so a re-executed
+     * task cannot count its partition twice, as it could when the counts were added to accumulators inside mapPartitions.
+     */
+    val localCounts = validationData.mapPartitions(iter => Iterator(yatracosSetsValidationCountMatrix(broadcastCrpLeaves.value, iter, maxDepth, h)))
+                                    .persist(StorageLevel.MEMORY_AND_DISK)
+    val yatracosCounts : Array[Array[Count]] = sumCountMatrices(localCounts, h)
+
     val mergedValidationData = reduce match {
-      case true => validationData.mapPartitions(iter => scheffeSetsValidationCount(broadcastCrpLeaves.value, iter, maxDepth, scheffeCountAccumulators)).reduceByKey((v1, v2) => v1 + v2, numPartitions = numCores)
+      case true => localCounts.flatMap(_._1.toIterator).reduceByKey((v1, v2) => v1 + v2, numPartitions = numCores)
                                                           .mapPartitions(_.toArray.sortBy(t => t._1)(leftRightOrd).toIterator).persist(StorageLevel.MEMORY_AND_DISK)
-      case false => validationData.mapPartitions(iter => scheffeSetsValidationCount(broadcastCrpLeaves.value, iter, maxDepth, scheffeCountAccumulators)).persist(StorageLevel.MEMORY_AND_DISK)
+      case false => localCounts.flatMap(_._1.toIterator).persist(StorageLevel.MEMORY_AND_DISK)
     }
 
-    /* TODO: Force action to be taken before checking accumulators! Can this be done in a faster way than count? */
+    /* Materialise the merged validation data before releasing what it is computed from */
     mergedValidationData.count
+    localCounts.unpersist()
     validationData.unpersist()
     broadcastCrpLeaves.unpersist()
 
-    var scheffeEmpiricals : Array[Array[Double]] = Array.ofDim[Double](h,h)
+    var yatracosEmpiricals : Array[Array[Double]] = Array.ofDim[Double](h,h)
     for (i <- 0 until h) {
       for (j <- (i+1) until h) {
-        scheffeEmpiricals(i)(j) = scheffeCountAccumulators(i)(j).value.toDouble / validationCount
-        scheffeEmpiricals(j)(i) = scheffeCountAccumulators(j)(i).value.toDouble / validationCount
+        yatracosEmpiricals(i)(j) = yatracosCounts(i)(j).toDouble / validationCount
+        yatracosEmpiricals(j)(i) = yatracosCounts(j)(i).toDouble / validationCount
       }
     }
 
     if (verbose) {
-      scheffeEmpiricals.foreach(line => {
+      yatracosEmpiricals.foreach(line => {
         for (i <- 0 until h) {
           print(line(i) + " ")
         }
@@ -510,9 +566,9 @@ object MDEFunctions {
     for (i <- 0 until h) {
       for (j <- (i+1) until h) {
         for (t <- 0 until h) {
-          var distance = abs(scheffeIntegrals(i)(j)(t) - scheffeEmpiricals(i)(j))
+          var distance = abs(yatracosIntegrals(i)(j)(t) - yatracosEmpiricals(i)(j))
           deltas(t) = max(distance, deltas(t))
-          distance = abs(scheffeIntegrals(j)(i)(t) - scheffeEmpiricals(j)(i))
+          distance = abs(yatracosIntegrals(j)(i)(t) - yatracosEmpiricals(j)(i))
           deltas(t) = max(distance, deltas(t))
         }
       }
@@ -566,7 +622,7 @@ object MDEFunctions {
    * @param hist - The most refined histogram on the search path
    * @param validationData - The validation data to be used in finding a MDE in each search iteration.
    * @param validationCount - The total count of the validation data
-   * @param k - The number of histograms to consider every iteration
+   * @param k - The number of histograms to consider every iteration (at least 4, and at most the number of leaves of hist)
    * @parma numCores - The number of cores of the cluster (reduceByKey will need this)
    * @param verbose - Verbose printing of process
    *
@@ -580,6 +636,15 @@ object MDEFunctions {
     numCores : Int,
     verbose: Boolean = false
   ): Histogram = {
+    /**
+     * Each step searches 2 * sizeDiff splits with step size (2 * sizeDiff) / (k-1), and the next sizeDiff is that step
+     * size, which is smaller than sizeDiff only for k >= 4. For k = 3 it equals sizeDiff, so unless the finest histogram
+     * wins the loop below never ends; for k = 2 it doubles; for k = 1 mdeStep divides by zero.
+     */
+    require(k >= 4, s"getMDE needs k >= 4 histograms per search step, but k = $k.")
+    require(hist.counts.leaves.length >= k,
+      s"getMDE needs a starting histogram with at least k = $k leaves, but it has ${hist.counts.leaves.length}.")
+
     var stopSize = Option.empty[Int]
     val reduce = true
     val noReduce = false

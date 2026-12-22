@@ -1,0 +1,13 @@
+name = "sdt-lean"
+version = "0.1.0"
+defaultTargets = []
+
+# This is a thin bridge, not a copy: no proofs live here. The Lean statements and proofs for the L1-MDE
+# arithmetic (regular pavings, the merge walk, the backtrack study) live in ProveDog, taken as a Lake
+# dependency at a pinned release tag. See README.md in this directory for what ProveDog proves and how
+# to regenerate and compare its vectors against this repository's committed ones.
+
+[[require]]
+name = "provedog"
+git = "https://git.vake.works/lamastex/provedog"
+rev = "v0.1.0"

@@ -1,0 +1,42 @@
+cabal-version:      2.4
+name:               sdt-haskell
+version:            0.1.0.0
+synopsis:           The L1-MDE Haskell reference: the T4 core (sampler, threshold paving, backtrack rules, exact L1)
+description:
+  The Haskell reference of the L1-MDE monograph, its T4 core first: dyadic step
+  densities given by their coarsest constant paving, a seeded SplitMix sampler of depth-D heap-code labels, the
+  threshold paving s* under condition (G), the backtrack path under both rules (least count; least |a-b|) with
+  heap-code ties, and the exact L1 error of every state of the path in Rational arithmetic. The test suite
+  checks the laws on every run and cross-checks the laws of the T4 study (shares of pi_f on the path, mean
+  errors) against the Spark runs t4-all and t4-reps. It also writes the spines' shared vectors (L1mdeVector:
+  canonical JSON, SHA-256, the framed transport; see src/main/haskell/README.md and
+  src/test/resources/l1mde/vectors/README.md). Only GHC's boot packages (base, containers, bytestring): no
+  download at build time.
+license:            Apache-2.0
+author:             The SparkDensityTree Authors
+maintainer:         The SparkDensityTree Authors
+copyright:          2026 The SparkDensityTree Authors
+category:           Statistics
+build-type:         Simple
+
+library
+  exposed-modules:    L1mdeCore, L1mdeMerge, L1mdeNumbers, L1mdeT4, L1mdeVector
+  hs-source-dirs:     src/main/haskell
+  build-depends:      base >=4.12 && <5, containers >=0.6 && <0.8, bytestring >=0.10 && <0.13
+  default-language:   Haskell2010
+  -- Strict fields by default (a deliberately lazy field is marked ~ with a one-line why), and the two correctness
+  -- warnings as errors.
+  default-extensions: StrictData
+  ghc-options:        -O2 -Wall -Werror=incomplete-patterns -Werror=incomplete-record-updates
+
+test-suite t4
+  type:               exitcode-stdio-1.0
+  main-is:            Spec.hs
+  hs-source-dirs:     src/test/haskell
+  build-depends:      base >=4.12 && <5, containers >=0.6 && <0.8, bytestring >=0.10 && <0.13, sdt-haskell
+  default-language:   Haskell2010
+  default-extensions: StrictData
+  -- The heap cap (+RTS -s) reports each run's residency against the container's memory budget; the RTS refuses
+  -- loudly before an out-of-memory kill would.
+  ghc-options:        -O2 -Wall -Werror=incomplete-patterns -Werror=incomplete-record-updates
+                      -rtsopts "-with-rtsopts=-M1536m -s"

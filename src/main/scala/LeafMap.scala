@@ -1,5 +1,5 @@
 /**************************************************************************
- * Copyright 2017 Tilo Wiklund, 2022 Johannes Graner, 2023 Axel Sandstedt
+ * Copyright 2017 Tilo Wiklund, 2022 Johannes Graner, 2023 Axel Sandstedt, 2026 Raazesh Sainudiin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -172,6 +172,28 @@ object LeafMapFunctions {
     LeafMap( Truncation(f.map(_.truncation.leaves).fold(Vector())(_++_)),
              f.map(_.vals).fold(Vector())(_++_)    )
 
+  /**
+   * liesAtOrBelow - True when every leaf of finer is equal to, or a descendant of, some leaf of coarser. One pass over
+   *                 both left-to-right ordered leaf lists: a leaf of coarser that is strictly left of the current leaf
+   *                 of finer cannot hold it or any later leaf of finer.
+   */
+  def liesAtOrBelow(finer: Truncation, coarser: Truncation): Boolean = {
+    val f = finer.leaves
+    val c = coarser.leaves
+    var j = 0
+    var i = 0
+    while (i < f.length) {
+      while (j < c.length && isStrictLeftOf(c(j), f(i))) {
+        j += 1
+      }
+      if (j == c.length || !(c(j) == f(i) || isAncestorOf(c(j), f(i)))) {
+        return false
+      }
+      i += 1
+    }
+    true
+  }
+
   def mrpTransform[A, B:ClassTag](leafMap: LeafMap[A], f: A => B): LeafMap[B] = {
     leafMap.copy(vals = leafMap.vals.map(f))
   }
@@ -179,28 +201,21 @@ object LeafMapFunctions {
   def mrpOperate[A:ClassTag](leafMap1: LeafMap[A], leafMap2: LeafMap[A], op: (A, A) => A, base: A, nested: Boolean = false): LeafMap[A] = {
 
     val unionLeaves = if (nested) {
-      /* Cannot use length as one being more refined, since the coarser may have more 0-element leaves */
-      var (finer, coarser) = (leafMap1.leaves.length > leafMap2.leaves.length) match {
-        case true => (leafMap1.truncation, leafMap2.truncation)
-        case false => (leafMap2.truncation, leafMap1.truncation)
-      }
-
-      /* Verify that finer is actually the finer one by finding first (ancestor,child) between the two histograms  */
-      var i = 0
-      while (i < coarser.leaves.length) {
-        if (isAncestorOf(coarser.leaves(i), finer.leaves(i))) {
-          i = coarser.leaves.length
-        } else if (isAncestorOf(finer.leaves(i), coarser.leaves(i))) {
-          i = coarser.leaves.length
-          val tmp = finer
-          finer = coarser
-          coarser = finer
-        }
-        i += 1
-      }
-     
-      rpUnionNested(finer, coarser).leaves
-    } else 
+      /**
+       * Decide which operand is finer by containment, not by guessing: the finer one is the one whose every leaf lies
+       * at or below a leaf of the other. The number of leaves cannot tell (the coarser one may hold more empty cells),
+       * and comparing the two leaf lists index by index misses the relation once lone-child lifts misalign them.
+       * Operands that are not nested get the general union.
+       */
+      val t1 = leafMap1.truncation
+      val t2 = leafMap2.truncation
+      if (liesAtOrBelow(t2, t1))
+        rpUnionNested(t2, t1).leaves
+      else if (liesAtOrBelow(t1, t2))
+        rpUnionNested(t1, t2).leaves
+      else
+        rpUnion(t1, t2).leaves
+    } else
       rpUnion(leafMap1.truncation, leafMap2.truncation).leaves
 
     val operatedVals = unionLeaves.foldLeft((Vector.empty[A], leafMap1.leaves zip leafMap1.vals, leafMap2.leaves zip leafMap2.vals)){ case ((acc, l1, l2), newNode) => 

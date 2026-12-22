@@ -1,6 +1,3 @@
-# This CITATION.cff file was generated with cffinit.
-# Visit https://bit.ly/cffinit to generate yours today!
-
 cff-version: 1.2.0
 title: "SparkDensityTree: An Apache Spark library for scalable density estimation, anomaly detection and conditional density regression with universal performance guarantees through distributed sparse binary trees"
 message: >-
@@ -8,25 +5,18 @@ message: >-
   metadata from this file.
 type: software
 authors:
-  - given-names: Axel
-    email: axel.sandstedt97@protonmail.com
-    family-names: Sandstedt
-  - given-names: Johannes
-    email: johannes.graner@gmail.com
-    family-names: Graner
-  - given-names: Tilo
-    email: tilo@noteventi.me
-    family-names: Wiklund
-  - given-names: Raazesh
-    email: raazesh.sainudiin@gmail.com
-    family-names: Sainudiin
-    orcid: 'https://orcid.org/0000-0003-3265-5565'
-repository-code: 'https://github.com/lamastex/SparkDensityTree'
+  - name: "The SparkDensityTree Authors"
+repository-code: 'https://git.vake.works/lamastex/SparkDensityTree'
+url: 'https://git.vake.works/lamastex/SparkDensityTree/src/tag/v0.2.0'
+repository: 'https://github.com/lamastex/SparkDensityTree'
 abstract: >-
-  This is the library based on Scala and Apache Spark for scalable 
-  density estimation, anomaly detection and conditional density regression with 
-  universal performance guarantees through distributed sparse binary trees. 
-  The order of authorship is reverse chronological.
+  This is the library based on Scala and Apache Spark for scalable
+  density estimation, anomaly detection and conditional density regression with
+  universal performance guarantees through distributed sparse binary trees.
+  Version 0.2.0 adds the l1mde.refined package (exact, distributed L1
+  minimum-distance estimation on regular pavings), a single-machine Haskell
+  reference, and a Lean bridge to ProveDog. The contributors are listed in the
+  file AUTHORS.
 keywords:
   - nonparametric density estimation
   - nonparametric anomaly detection
@@ -34,6 +24,16 @@ keywords:
   - sparse binary tree arithmetic
   - Apache Spark
   - Scala
+  - Haskell
+  - Lean
+references:
+  - type: book
+    title: "ScaSCatBiT: Scalable Sparse Catalan Binary Trees for Reliable, Statistical and Distributed Computing"
+    url: 'https://vake.works/books/ScaSCatBiT/'
+    authors:
+      - family-names: Sainudiin
+        given-names: Raazesh
+    notes: "The main reference for the theory and design of SparkDensityTree from version 0.2.0."
 license: Apache-2.0
-version: '1.0'
-date-released: '2023-09-05'
+version: '0.2.0'
+date-released: '2026-12-22'
